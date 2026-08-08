@@ -56,8 +56,7 @@ https://gist.github.com/gwerbin/dab3cf5f8db07611c6e0aeec177916d8
 particularly, I copied the `export_env` function.
 """
 #===================================
-#TODO: exchange PyYAML for a more modern implementation, such as ruamel.yaml package
-import yaml
+import json
 import pathlib
 
 import subprocess
@@ -88,7 +87,7 @@ def export_env(from_history:bool=False, no_builds:bool=False) -> dict[str, Union
     and get the output from the terminal. This function is mostly 
     copied from the gist I found online. Link above, in module docstring'''
 
-    cmd = ['conda', 'env', 'export']
+    cmd = ['conda', 'env', 'export', '--json']
     if from_history:
         cmd.append('--from-history')
         if no_builds:
@@ -101,7 +100,7 @@ def export_env(from_history:bool=False, no_builds:bool=False) -> dict[str, Union
     except:
         raise
     else:
-        return yaml.safe_load(cp.stdout)
+        return json.loads(cp.stdout.decode())
 
 def _split_by_name_and_version(full_name:str, is_pip_package=False) -> dict:
     '''use is_pip_package to indicate if the package was installed by pip'''
@@ -218,16 +217,39 @@ def merge_dependencies(full_env, history_env, use_versions:bool) -> list:
 
     return _dependencies
 
+def dict_to_yaml(env_data: dict) -> str:
+    lines = []
+    if 'name' in env_data:
+        lines.append(f"name: {env_data['name']}")
+    if 'channels' in env_data:
+        lines.append("channels:")
+        for ch in env_data['channels']:
+            lines.append(f"  - {ch}")
+    if 'dependencies' in env_data:
+        lines.append("dependencies:")
+        for dep in env_data['dependencies']:
+            if isinstance(dep, dict):
+                for k, v in dep.items():
+                    lines.append(f"  - {k}:")
+                    for item in v:
+                        lines.append(f"      - {item}")
+            else:
+                lines.append(f"  - {dep}")
+    if 'prefix' in env_data:
+        lines.append(f"prefix: {env_data['prefix']}")
+    return "\n".join(lines) + "\n"
+
 def produce_output(output_file:str, env_data:dict, verbose:bool):
+    yaml_str = dict_to_yaml(env_data)
     if output_file is None:
-        yaml.dump(env_data, sys.stdout)
+        sys.stdout.write(yaml_str)
     else:
         with open(output_file, 'w') as f_handler:
-            yaml.dump(env_data, f_handler)
+            f_handler.write(yaml_str)
         
         #-- print to terminal if selected by user
         if verbose:
-            yaml.dump(env_data, sys.stdout)
+            sys.stdout.write(yaml_str)
 
 def _replace_env_name(new_name:str, reference_env:dict, env_to_modify:dict, include_prefix:bool=True) -> dict:
     '''Modifies the `name` and `prefix` sections of Conda's 
